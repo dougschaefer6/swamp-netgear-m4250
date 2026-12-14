@@ -1,0 +1,18 @@
+version: 1
+accept:
+  - rule: ipv4-address-literals
+    file: README.md
+    line: 110
+    reason: firmware version number, not an address
+  - rule: ipv4-address-literals
+    file: README.md
+    line: 112
+    reason: firmware version number, not an address
+  - rule: ipv4-address-literals
+    file: README.md
+    line: 157
+    reason: IANA multicast ranges matched by the containment ACL
+  - rule: ipv4-address-literals
+    file: README.md
+    line: 166
+    reason: firmware version numbers in the checkFirmware example

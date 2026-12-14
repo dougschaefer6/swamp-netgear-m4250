@@ -29,20 +29,25 @@ export function parseShowVersion(text: string): NetgearFacts {
   };
 }
 
-/** Lines whose trailing value is a secret and should be redacted. */
-const SECRET_LINE_RE =
-  /\b(community|password|secret|passphrase|md5|sha\d*|encrypted|key)\b/i;
+/**
+ * A keyword after which the rest of the line is secret. FASTPATH puts options
+ * between a keyword and its secret (`tacacs-server key encrypted <KEY>`,
+ * `snmp-server community rw <name>`, `snmp-server user u g auth-sha256 <pw>
+ * priv-aes128 <pw>`, `ip ospf authentication simple <key>`), so everything
+ * after the first keyword is redacted.
+ * `snmptrap <community> <ip>` carries its community as the first argument.
+ */
+const SECRET_KEYWORD_RE =
+  /\b(authentication\s+(?:simple|encrypt)|community|password|passwd|secret|passphrase|key|encrypted|snmptrap|md5|sha\d*|auth-[a-z0-9-]+|priv-[a-z0-9-]+)\b\s+\S.*$/i;
 
-/** Redact the secret value from a single config line, preserving the directive. */
+/**
+ * Redact a single config (or output) line: on any line containing a secret
+ * keyword, everything after the first such keyword becomes `<redacted>`.
+ */
 export function redactLine(line: string): string {
-  if (!SECRET_LINE_RE.test(line)) return line;
-  // Replace quoted or trailing tokens with a marker, keep the keyword context.
-  return line
-    .replace(/"[^"]*"/g, '"<redacted>"')
-    .replace(
-      /(\b(?:community|password|secret|passphrase|key)\b\s+)(\S+)/gi,
-      "$1<redacted>",
-    );
+  const m = SECRET_KEYWORD_RE.exec(line);
+  if (!m) return line;
+  return line.slice(0, m.index) + m[1] + " <redacted>";
 }
 
 /** Redact secrets from a full captured running-config. */
@@ -75,10 +80,11 @@ export function igmpQuerierLines(
 }
 
 /**
- * Lines for a named IP ACL that drops the administratively-scoped
- * multicast range (the AV streams) while permitting the link-local control
- * range (IGMP, mDNS) and all unicast, then bind it to a port in a
- * direction. Use this on the port facing the AV switch to keep AV
+ * Lines for a named IP ACL that permits the link-local control block
+ * 224.0.0.0/24 (IGMP, mDNS, routing protocols), denies every other address in
+ * 224.0.0.0/4 (all other multicast, which is where the AV streams live, not
+ * only the administratively-scoped 239.0.0.0/8), and permits everything else
+ * (unicast), then bind it to a port in a direction. Use this on the port facing the AV switch to keep AV
  * multicast off the rest of the network.
  */
 export function multicastContainmentAclLines(
@@ -124,4 +130,95 @@ export function interfaceModeLines(
     setting = `${speed} ${duplex}-duplex`;
   }
   return [`interface ${opts.port}`, `speed ${setting}`, "exit"];
+}
+
+/** Dotted firmware version, e.g. `13.0.5.10`, as numeric parts; null if unparseable. */
+export function parseFirmwareVersion(v: string): number[] | null {
+  const m = v.trim().match(/^v?(\d+(?:\.\d+)+)/i);
+  return m ? m[1].split(".").map(Number) : null;
+}
+
+/**
+ * Compare two dotted firmware versions numerically (`13.0.5.10` > `13.0.5.9`).
+ * Missing trailing parts count as 0.
+ *
+ * @returns Negative when a < b, 0 when equal, positive when a > b; null if
+ *   either version cannot be parsed.
+ */
+export function compareFirmware(a: string, b: string): number | null {
+  const pa = parseFirmwareVersion(a);
+  const pb = parseFirmwareVersion(b);
+  if (!pa || !pb) return null;
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+/** First firmware release whose SSH server no longer offers DSA host keys (NETGEAR KB 000070943). */
+export const DSA_REMOVED_FROM = "13.0.6.8";
+
+/** Firmware advisory produced by {@link assessFirmware}. */
+export interface FirmwareAssessment {
+  running: string;
+  qualifiedVersions: string[];
+  latestVersion: string | null;
+  /** True/false against `qualifiedVersions`; null when no baseline was supplied or the running version is unknown. */
+  isQualified: boolean | null;
+  /** True when `latestVersion` is newer than the running build; null when unknown. */
+  updateAvailable: boolean | null;
+  status: "qualified" | "not-qualified" | "no-baseline" | "unknown";
+  notes: string[];
+}
+
+/**
+ * Compare a running firmware build to operator-supplied baselines. Nothing is
+ * hard-coded about which builds are qualified: the qualified list (for example
+ * the builds an AV platform vendor has certified) and the latest known build
+ * come from the caller, so baselines change without a code change.
+ *
+ * @param running Software version parsed from `show version`.
+ * @param qualifiedVersions Builds the operator treats as approved.
+ * @param latestVersion Newest build the operator knows of, if any.
+ */
+export function assessFirmware(
+  running: string,
+  qualifiedVersions: string[],
+  latestVersion?: string,
+): FirmwareAssessment {
+  const notes: string[] = [];
+  const known = parseFirmwareVersion(running) !== null;
+  const isQualified = !known || qualifiedVersions.length === 0
+    ? null
+    : qualifiedVersions.some((q) => compareFirmware(running, q) === 0);
+  const cmpLatest = latestVersion
+    ? compareFirmware(running, latestVersion)
+    : null;
+  const updateAvailable = cmpLatest === null ? null : cmpLatest < 0;
+  if (known && (compareFirmware(running, DSA_REMOVED_FROM) ?? -1) >= 0) {
+    notes.push(
+      `Firmware ${DSA_REMOVED_FROM} and later removed DSA SSH host keys; the switch presents RSA only.`,
+    );
+  }
+  if (cmpLatest !== null && cmpLatest > 0) {
+    notes.push(
+      `Running ${running} is newer than the supplied latestVersion ${latestVersion}; the baseline may be stale.`,
+    );
+  }
+  return {
+    running,
+    qualifiedVersions,
+    latestVersion: latestVersion ?? null,
+    isQualified,
+    updateAvailable,
+    status: !known
+      ? "unknown"
+      : isQualified === null
+      ? "no-baseline"
+      : isQualified
+      ? "qualified"
+      : "not-qualified",
+    notes,
+  };
 }
