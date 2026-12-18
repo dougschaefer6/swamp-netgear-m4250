@@ -1,12 +1,12 @@
 # @dougschaefer/netgear-m4250
 
-Manage a **NETGEAR M4250 (AV Line)** managed switch from swamp over its
-**SSH CLI**. Built for AV-over-IP racks where the M4250 carries video-over-IP
-endpoints and you need to read VLAN / port / PoE / IGMP-snooping state and drive
-multicast configuration.
+This model manages a **NETGEAR M4250 (AV Line)** managed switch from swamp over
+its **SSH CLI**. I built it for AV-over-IP racks where the M4250 carries
+video-over-IP endpoints and you need to read VLAN / port / PoE / IGMP-snooping
+state and drive multicast configuration.
 
 The M4250's interactive shell drops the leading characters of a command if a
-script is dumped to it, so this model uses **prompt-paced I/O** — it reads to the
+script is dumped to it, so this model uses **prompt-paced I/O**: it reads to the
 `(model)>`/`#` prompt, sends one line, reads to the next, and answers the
 `--More--` pager with a space. It shells out to the system `ssh` client (no
 bundled JS SSH library) and hands the password to `ssh` via a private askpass
@@ -14,7 +14,7 @@ helper, never on the command line.
 
 > All six methods are implemented. Reads (`getRunningConfig`, `runCommands`) are the
 > verification surface; the config methods (`applyIgmpQuerier`,
-> `applyMulticastContainment`, `setInterfaceMode`) default to `dryRun` — they
+> `applyMulticastContainment`, `setInterfaceMode`) default to `dryRun`, so they
 > render the exact CLI without connecting, and only apply + `write memory` when
 > you pass `dryRun:false`.
 
@@ -101,11 +101,17 @@ over-strict cases, each of which stores `saved: false` rather than saving:
 
 ## Install
 
+The model installs from the swamp registry.
+
 ```bash
 swamp extension pull @dougschaefer/netgear-m4250
 ```
 
 ## Prerequisites on the switch
+
+The switch needs two settings in place before the model can log in, and the
+host-key behaviour that follows from the first one deserves a careful read
+before you point the model at a production rack.
 
 1. Enable **SSH** and generate the **RSA** host key. Firmware before 13.0.6.8
    may also want a DSA host key present before the SSH server starts; from
@@ -148,6 +154,10 @@ swamp model create @dougschaefer/netgear-m4250 example-switch \
 
 ## Methods
 
+The six methods split into three reads, which are the verification surface,
+and three config methods that render CLI by default and only push and save with
+`dryRun:false`.
+
 | Method                       | Status | Description                                                                                   |
 | ---------------------------- | ------ | --------------------------------------------------------------------------------------------- |
 | `getRunningConfig`           | ready  | `show version` + `show running-config`; facts + config file (redacted).                       |
@@ -158,6 +168,10 @@ swamp model create @dougschaefer/netgear-m4250 example-switch \
 | `setInterfaceMode`           | ready  | Force or restore (`auto`) an access port's speed/duplex. `dryRun` default.                     |
 
 ## Run
+
+These examples run against the `example-switch` instance from the setup
+section, starting with reads and ending with one live push, which is the only
+command here that changes the switch.
 
 ```bash
 swamp model method run example-switch getRunningConfig --json
@@ -173,4 +187,4 @@ swamp model method run example-switch applyMulticastContainment --input '{"port"
 
 ## License
 
-MIT — see [LICENSE.txt](LICENSE.txt).
+MIT. See [LICENSE.txt](LICENSE.txt).
