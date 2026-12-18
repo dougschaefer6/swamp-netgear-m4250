@@ -1,7 +1,7 @@
 manifestVersion: 1
 name: "@dougschaefer/netgear-m4250"
 version: "2026.12.14.1"
-description: "Manage a NETGEAR M4250 (AV Line) managed switch over its SSH CLI — capture running-config and device facts, check firmware against qualified builds you supply, run verification show-commands (VLANs, ports, PoE, MAC table, LLDP, IGMP snooping), apply IGMP-querier and multicast-containment config, and force/restore a port's speed-duplex. Prompt-paced I/O for the M4250's interactive shell, vault-resolved credentials, shells out to OpenSSH."
+description: "Manage a NETGEAR M4250 (AV Line) managed switch over its SSH CLI: capture running-config and device facts, check firmware against qualified builds you supply, run verification show-commands (VLANs, ports, PoE, MAC table, LLDP, IGMP snooping), apply IGMP-querier and multicast-containment config, and force/restore a port's speed-duplex. Prompt-paced I/O for the M4250's interactive shell, vault-resolved credentials, shells out to OpenSSH."
 license: MIT
 repository: https://github.com/dougschaefer6/swamp-netgear-m4250
 additionalFiles:
